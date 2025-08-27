@@ -1,0 +1,132 @@
+sequenceDiagram
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 3: CREACIÓN Y CONSTRUCCIÓN DE ENCUESTA
+    %% Flujo completo desde creación hasta publicación de encuesta
+    %% Incluye validaciones, guardado automático y vista previa
+    %% -----------------------------------------------------------------
+    participant C as 👨‍💼 Creador
+    participant F as 🌐 Frontend
+    participant G as 🚪 API Gateway
+    participant SS as 📋 Survey Service
+    participant VS as ✅ Validation Service
+    participant DB as 💾 SQLite Database
+    participant WS as 🔌 WebSocket
+    participant AS as 📊 Analytics Service
+
+    Note over C,AS: 📋 CREACIÓN Y CONSTRUCCIÓN DE ENCUESTA
+
+    %% Inicio de creación de encuesta
+    C->>F: Click "Nueva Encuesta"
+    F->>F: Verifica permisos del usuario
+    F->>C: Muestra wizard de creación
+    C->>F: Completa información básica
+    
+    %% Creación inicial
+    F->>G: POST /api/v1/surveys (Authorization: Bearer JWT)
+    G->>G: Valida JWT y permisos
+    G->>SS: Crea encuesta básica
+    SS->>VS: Valida datos de entrada
+    VS-->>SS: Validación exitosa
+    
+    SS->>DB: BEGIN TRANSACTION
+    SS->>SS: Genera código único (8 chars)
+    SS->>DB: INSERT INTO surveys (id, creator_id, title, unique_code, ...)
+    SS->>DB: INSERT INTO survey_sections (id, survey_id, title, order_index)
+    SS->>DB: COMMIT TRANSACTION
+    DB-->>SS: Encuesta creada
+    
+    SS-->>G: Encuesta creada (201)
+    G-->>F: Datos de encuesta nueva
+    F-->>C: Redirige al constructor
+
+    %% Constructor de encuesta - Conexión WebSocket
+    F->>WS: Establece conexión WebSocket
+    WS-->>F: Conexión establecida
+    F->>C: Carga interfaz del constructor
+
+    %% Adición de preguntas
+    C->>F: Agrega nueva pregunta
+    F->>F: Actualiza estado local
+    F->>G: POST /api/v1/sections/:id/questions
+    G->>SS: Crea pregunta en sección
+    
+    SS->>VS: Valida configuración pregunta
+    VS->>VS: Verifica tipo de pregunta válido
+    VS->>VS: Valida opciones si aplican
+    VS-->>SS: Validación exitosa
+    
+    SS->>DB: INSERT INTO questions (id, section_id, title, type, ...)
+    
+    alt Pregunta con opciones (multiple choice, single choice)
+        loop Para cada opción
+            SS->>DB: INSERT INTO question_options (id, question_id, text, value, ...)
+        end
+    end
+    
+    DB-->>SS: Pregunta creada
+    SS->>WS: Notifica cambio a usuarios conectados
+    WS-->>F: Actualización en tiempo real
+    SS-->>G: Pregunta creada exitosamente
+    G-->>F: Confirmación
+    F-->>C: Pregunta agregada visualmente
+
+    %% Guardado automático (cada 30 segundos)
+    Note over C,AS: 💾 GUARDADO AUTOMÁTICO
+    loop Cada 30 segundos
+        F->>F: Detecta cambios pendientes
+        alt Hay cambios sin guardar
+            F->>G: PUT /api/v1/surveys/:id (cambios delta)
+            G->>SS: Actualiza encuesta
+            SS->>DB: UPDATE surveys SET ... WHERE id = ?
+            SS->>DB: Actualiza audit trail
+            DB-->>SS: Cambios guardados
+            SS-->>G: Actualización exitosa
+            G-->>F: Auto-guardado completado
+            F->>F: Marca cambios como guardados
+        end
+    end
+
+    %% Vista previa de encuesta
+    C->>F: Click "Vista Previa"
+    F->>G: GET /api/v1/surveys/:id/preview
+    G->>SS: Genera vista previa
+    SS->>DB: SELECT surveys.*, sections.*, questions.*, options.*
+    Note over SS,DB: FROM surveys<br/>JOIN survey_sections<br/>JOIN questions<br/>LEFT JOIN question_options
+    DB-->>SS: Estructura completa
+    SS->>VS: Valida estructura para previsualización
+    VS-->>SS: Estructura válida
+    SS-->>G: Datos de vista previa
+    G-->>F: Estructura de encuesta
+    F-->>C: Muestra vista previa interactiva
+
+    %% Validación antes de publicar
+    C->>F: Click "Publicar Encuesta"
+    F->>G: POST /api/v1/surveys/:id/publish
+    G->>SS: Solicita publicación
+    SS->>VS: Validación completa pre-publicación
+    
+    VS->>DB: Verifica estructura mínima
+    Note over VS,DB: - Al menos 1 sección<br/>- Al menos 1 pregunta<br/>- Configuraciones válidas
+    DB-->>VS: Datos para validación
+    
+    alt Estructura incompleta
+        VS-->>SS: Lista de elementos faltantes
+        SS-->>G: Error 422 - Encuesta incompleta
+        G-->>F: Errores de validación
+        F-->>C: Muestra lista de elementos a corregir
+    else Estructura válida
+        %% Publicación exitosa
+        SS->>DB: BEGIN TRANSACTION
+        SS->>DB: UPDATE surveys SET status = 'active', published_at = CURRENT_TIMESTAMP
+        SS->>DB: INSERT INTO audit_logs (action = 'survey_published', ...)
+        SS->>DB: COMMIT TRANSACTION
+        
+        %% Inicializar analytics
+        SS->>AS: Inicializar métricas de encuesta
+        AS->>DB: INSERT INTO survey_analytics (survey_id, total_responses = 0, ...)
+        AS-->>SS: Analytics inicializados
+        
+        SS-->>G: Encuesta publicada exitosamente
+        G-->>F: Confirmación de publicación
+        F-->>C: Muestra opciones para compartir
+    end

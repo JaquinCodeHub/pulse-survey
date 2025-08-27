@@ -1,0 +1,164 @@
+sequenceDiagram
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 6: GESTIÓN DE INVITACIONES Y CONTROL DE ACCESO
+    %% Flujo completo de invitaciones para encuestas privadas
+    %% Incluye generación de tokens, envío de emails y control de límites
+    %% -----------------------------------------------------------------
+    participant C as 👨‍💼 Creador
+    participant F as 🌐 Frontend
+    participant G as 🚪 API Gateway
+    participant IS as 💌 Invitation Service
+    participant ES as 📧 Email Service
+    participant P as 👥 Participante
+    participant RS as 📝 Response Service
+    participant DB as 💾 SQLite Database
+    participant Cache as 🔴 Redis Cache
+
+    Note over C,Cache: 💌 GESTIÓN DE INVITACIONES
+
+    %% Configuración de encuesta privada
+    C->>F: Configura encuesta como privada
+    F->>G: PUT /api/v1/surveys/:id/settings
+    Note over F,G: Body: {isPublic: false, requireInvitation: true}
+    G->>IS: Actualiza configuración
+    IS->>DB: UPDATE surveys SET is_public = 0, require_invitation = 1
+    DB-->>IS: Configuración actualizada
+    IS-->>G: Confirmación
+    G-->>F: Encuesta configurada como privada
+    F-->>C: Confirmación cambio
+
+    %% Envío de invitaciones masivas
+    C->>F: Accede a "Gestión de Invitaciones"
+    F->>F: Muestra interfaz de invitaciones
+    C->>F: Ingresa lista de emails y configura opciones
+    F->>G: POST /api/v1/surveys/:id/invitations
+    Note over F,G: Body: {emails: [...], message: "...", maxResponses: 1, expiresIn: 2592000}
+    
+    G->>IS: Procesa solicitud invitaciones
+    IS->>IS: Valida formatos de email
+    IS->>DB: Verifica límites del plan del usuario
+    
+    alt Límite de invitaciones excedido
+        IS-->>G: Error 429 - Límite excedido
+        G-->>F: Error
+        F-->>C: Mensaje límite alcanzado
+    else Dentro de límites
+        IS->>DB: BEGIN TRANSACTION
+        
+        loop Para cada email válido
+            IS->>IS: Genera token único (32 chars)
+            IS->>IS: Calcula fecha expiración
+            IS->>DB: INSERT INTO survey_invitations (id, survey_id, email, invitation_token, invited_by, max_responses, expires_at, ...)
+        end
+        
+        IS->>DB: COMMIT TRANSACTION
+        DB-->>IS: Invitaciones creadas
+        
+        %% Envío de emails
+        IS->>ES: Solicita envío masivo de emails
+        ES->>ES: Prepara templates personalizados
+        
+        loop Para cada invitación
+            ES->>ES: Genera email con token específico
+            ES->>ES: Personaliza mensaje del creador
+            ES-->>IS: Email enviado (o error)
+            IS->>DB: UPDATE survey_invitations SET sent_at = CURRENT_TIMESTAMP WHERE id = ?
+        end
+        
+        IS-->>G: Invitaciones procesadas
+        G-->>F: Resultado envío (exitosas/fallidas)
+        F-->>C: Reporte de invitaciones enviadas
+    end
+
+    %% Participante recibe y acepta invitación
+    Note over P,Cache: 📧 PARTICIPANTE ACCEDE VIA INVITACIÓN
+    P->>P: Recibe email con invitación
+    P->>F: Click en enlace invitación
+    F->>G: GET /api/v1/invitations/:token/accept
+    G->>IS: Valida token de invitación
+    
+    IS->>Cache: GET invitation:token (cache 5min)
+    alt Token en cache
+        Cache-->>IS: Datos de invitación
+    else Cache miss
+        IS->>DB: SELECT * FROM survey_invitations WHERE invitation_token = ?
+        DB-->>IS: Datos de invitación
+        IS->>Cache: SET invitation:token TTL=300
+    end
+    
+    alt Token inválido o no encontrado
+        IS-->>G: Error 404 - Invitación no encontrada
+        G-->>F: Error
+        F-->>P: Página "Invitación inválida"
+    else Token expirado
+        IS-->>G: Error 410 - Invitación expirada
+        G-->>F: Error
+        F-->>P: Página "Invitación expirada"
+    else Token válido
+        IS->>DB: SELECT surveys.* FROM surveys WHERE id = (SELECT survey_id FROM survey_invitations WHERE invitation_token = ?)
+        DB-->>IS: Datos de encuesta
+        IS-->>G: Invitación válida + datos encuesta
+        G-->>F: Acceso autorizado
+        F-->>P: Muestra encuesta con mensaje de invitación
+    end
+
+    %% Participación con token
+    P->>F: Inicia respuesta de encuesta
+    F->>G: POST /api/v1/surveys/:id/responses
+    Note over F,G: Body: {invitationToken: "...", sessionId: "..."}
+    G->>RS: Inicia respuesta con token
+    
+    RS->>IS: Valida token y disponibilidad
+    IS->>DB: SELECT * FROM survey_invitations WHERE invitation_token = ?
+    DB-->>IS: Datos invitación
+    
+    alt Máximo respuestas alcanzado
+        IS-->>RS: Error 429 - Límite de respuestas alcanzado
+        RS-->>G: Error límite
+        G-->>F: Error
+        F-->>P: Mensaje "Ya se alcanzó el límite de respuestas para esta invitación"
+    else Respuesta permitida
+        %% Consume uso de invitación
+        IS->>DB: UPDATE survey_invitations SET used_responses = used_responses + 1
+        IS-->>RS: Token válido, continuar
+        
+        RS->>DB: INSERT INTO survey_responses (survey_id, invitation_token, session_id, ...)
+        DB-->>RS: Respuesta iniciada
+        RS-->>G: Respuesta creada
+        G-->>F: ID respuesta
+        F-->>P: Inicia flujo normal de respuesta
+    end
+
+    %% Gestión posterior de invitaciones
+    Note over C,Cache: 📊 GESTIÓN Y MONITOREO
+    C->>F: Revisa estado de invitaciones
+    F->>G: GET /api/v1/surveys/:id/invitations
+    G->>IS: Lista invitaciones de encuesta
+    
+    IS->>DB: SELECT invitations.*, COUNT(responses.id) as responses_count
+    Note over IS,DB: FROM survey_invitations invitations<br/>LEFT JOIN survey_responses responses<br/>ON responses.invitation_token = invitations.invitation_token<br/>WHERE invitations.survey_id = ?<br/>GROUP BY invitations.id
+    
+    DB-->>IS: Lista con estadísticas
+    IS-->>G: Datos de invitaciones
+    G-->>F: Lista completa
+    F-->>C: Dashboard de invitaciones con métricas
+
+    %% Reenvío de invitación
+    C->>F: Click "Reenviar" en invitación específica
+    F->>G: PUT /api/v1/invitations/:id/resend
+    G->>IS: Procesa reenvío
+    
+    IS->>DB: SELECT * FROM survey_invitations WHERE id = ?
+    DB-->>IS: Datos invitación
+    
+    alt Invitación expirada
+        IS->>IS: Genera nuevo token
+        IS->>DB: UPDATE survey_invitations SET invitation_token = ?, expires_at = ?
+    end
+    
+    IS->>ES: Reenvía email con token actual/nuevo
+    ES-->>IS: Email reenviado
+    IS->>DB: UPDATE survey_invitations SET sent_at = CURRENT_TIMESTAMP
+    IS-->>G: Invitación reenviada
+    G-->>F: Confirmación
+    F-->>C: Mensaje "Invitación reenviada exitosamente"

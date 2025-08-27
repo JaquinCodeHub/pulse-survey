@@ -1,0 +1,132 @@
+sequenceDiagram
+    %% =================================================================
+    %% PULSESURVEY - DIAGRAMAS DE SECUENCIA
+    %% Flujos de interacción temporal entre componentes del sistema
+    %% Base de datos: SQLite para desarrollo y producción ligera
+    %% Autor: GitHub Copilot para ShivaAtom
+    %% Fecha: 2025-08-23
+    %% =================================================================
+
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 1: REGISTRO Y AUTENTICACIÓN DE USUARIO
+    %% Flujo completo desde registro hasta acceso al dashboard
+    %% Incluye verificación de email y generación de JWT
+    %% -----------------------------------------------------------------
+    participant U as 👤 Usuario
+    participant F as 🌐 Frontend (React)
+    participant G as 🚪 API Gateway
+    participant A as 🔐 Auth Service
+    participant US as 👥 User Service
+    participant E as 📧 Email Service
+    participant DB as 💾 SQLite Database
+    participant C as 🔴 Redis Cache
+
+    Note over U,C: 🔐 FLUJO DE REGISTRO Y AUTENTICACIÓN DE USUARIO
+
+    %% Registro inicial del usuario
+    U->>F: Accede a página de registro
+    F->>U: Muestra formulario de registro
+    U->>F: Envía datos (email, password, nombre)
+    
+    %% Validación y procesamiento
+    F->>G: POST /api/v1/auth/register
+    G->>A: Valida formato de datos
+    A->>US: Verifica email único
+    US->>DB: SELECT email FROM users WHERE email = ?
+    DB-->>US: Resultado consulta
+    
+    alt Email ya existe
+        US-->>A: Email duplicado
+        A-->>G: Error 409 - Email exists
+        G-->>F: Respuesta error
+        F-->>U: Muestra error "Email ya registrado"
+    else Email disponible
+        %% Creación de usuario
+        US->>DB: BEGIN TRANSACTION
+        US->>A: Hash de contraseña (bcrypt)
+        A-->>US: Password hash generado
+        US->>DB: INSERT INTO users (id, email, password_hash, ...)
+        US->>DB: COMMIT TRANSACTION
+        DB-->>US: Usuario creado exitosamente
+        
+        %% Generación de tokens
+        A->>A: Genera token de verificación
+        A->>A: Genera JWT temporal
+        US->>E: Solicita envío email verificación
+        E->>E: Genera email con template
+        E-->>US: Email enviado
+        
+        %% Respuesta exitosa
+        US-->>A: Usuario creado + tokens
+        A-->>G: Respuesta 201 con JWT
+        G-->>F: Usuario registrado exitosamente
+        F->>F: Almacena JWT en localStorage
+        F-->>U: Redirige a dashboard con notificación
+    end
+
+    %% Verificación de email (flujo asíncrono)
+    Note over U,C: 📧 VERIFICACIÓN DE EMAIL (Flujo paralelo)
+    U->>U: Revisa email recibido
+    U->>F: Click en enlace verificación
+    F->>G: GET /api/v1/auth/verify-email/:token
+    G->>A: Valida token verificación
+    A->>DB: SELECT * FROM users WHERE verification_token = ?
+    DB-->>A: Datos del usuario
+    
+    alt Token válido y no expirado
+        A->>DB: UPDATE users SET email_verified_at = CURRENT_TIMESTAMP
+        DB-->>A: Email verificado
+        A-->>G: Verificación exitosa
+        G-->>F: Email verificado
+        F-->>U: Mensaje "Email verificado exitosamente"
+    else Token inválido o expirado
+        A-->>G: Error 400 - Token inválido
+        G-->>F: Error de verificación
+        F-->>U: Opción para reenviar verificación
+    end
+
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 2: LOGIN DE USUARIO EXISTENTE
+    %% -----------------------------------------------------------------
+    Note over U,C: 🔑 LOGIN DE USUARIO EXISTENTE
+
+    U->>F: Accede a página de login
+    F->>U: Muestra formulario login
+    U->>F: Envía credenciales (email, password)
+    F->>G: POST /api/v1/auth/login
+    G->>A: Procesa autenticación
+    
+    %% Verificación de credenciales
+    A->>US: Busca usuario por email
+    US->>DB: SELECT * FROM users WHERE email = ? AND is_active = 1
+    DB-->>US: Datos del usuario
+    
+    alt Usuario no encontrado o inactivo
+        US-->>A: Usuario no válido
+        A-->>G: Error 401 - Credenciales inválidas
+        G-->>F: Error autenticación
+        F-->>U: Mensaje "Credenciales incorrectas"
+    else Usuario encontrado
+        A->>A: Verifica password con bcrypt
+        alt Password incorrecto
+            A->>US: Registra intento fallido
+            US->>DB: UPDATE users SET failed_attempts = failed_attempts + 1
+            A-->>G: Error 401 - Credenciales inválidas
+            G-->>F: Error autenticación
+            F-->>U: Mensaje "Credenciales incorrectas"
+        else Password correcto
+            %% Login exitoso
+            A->>A: Genera JWT con claims del usuario
+            A->>A: Genera refresh token
+            A->>C: SET session:user_id TTL 3600
+            A->>US: Registra login exitoso
+            US->>DB: UPDATE users SET last_login_at = CURRENT_TIMESTAMP
+            US->>DB: INSERT INTO audit_logs (user_id, action, ...)
+            
+            A-->>G: Tokens generados + datos usuario
+            G-->>F: Login exitoso con tokens
+            F->>F: Almacena tokens en localStorage
+            F->>F: Configura interceptors con JWT
+            F-->>U: Redirige a dashboard
+        end
+    end

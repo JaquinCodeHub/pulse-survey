@@ -1,0 +1,266 @@
+erDiagram
+    %% =================================================================
+    %% PULSESURVEY - DIAGRAMA ENTIDAD-RELACIÓN (ERD)
+    %% Aplicación web para creación y análisis de encuestas en tiempo real
+    %% Normalización: 3NF aplicada
+    %% Autor: GitHub Copilot para ShivaAtom
+    %% Fecha: 2025-08-23
+    %% =================================================================
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD USUARIO
+    %% Gestión completa de usuarios del sistema con roles diferenciados
+    %% Soporta autenticación JWT y verificación de email
+    %% -----------------------------------------------------------------
+    USERS {
+        uuid id PK "Identificador único del usuario - Primary Key"
+        varchar email UK "Email único del usuario - Unique Key para login"
+        varchar password_hash "Hash de la contraseña usando bcrypt para seguridad"
+        varchar first_name "Nombre del usuario - requerido para personalización"
+        varchar last_name "Apellido del usuario - requerido para personalización"
+        enum role "Rol del usuario: admin, creator, viewer - define permisos"
+        boolean is_active "Estado activo del usuario - permite desactivar cuentas"
+        timestamp email_verified_at "Fecha de verificación de email - NULL si no verificado"
+        varchar avatar_url "URL del avatar del usuario - opcional"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD ENCUESTA
+    %% Entidad central del sistema - representa las encuestas principales
+    %% Incluye configuraciones de privacidad y estado del ciclo de vida
+    %% -----------------------------------------------------------------
+    SURVEYS {
+        uuid id PK "Identificador único de la encuesta - Primary Key"
+        uuid creator_id FK "ID del usuario creador - Foreign Key a USERS"
+        varchar title "Título de la encuesta - máximo 255 caracteres"
+        text description "Descripción detallada de la encuesta - ilimitado"
+        varchar unique_code UK "Código único para compartir - 8 caracteres alfanuméricos"
+        enum status "Estado: draft, active, closed, archived - controla ciclo de vida"
+        boolean is_public "Encuesta pública (true) o privada (false)"
+        boolean allow_anonymous "Permitir respuestas anónimas sin registro"
+        boolean show_results "Mostrar resultados en tiempo real a participantes"
+        datetime start_date "Fecha y hora de inicio de la encuesta"
+        datetime end_date "Fecha y hora de finalización de la encuesta"
+        json settings "Configuraciones adicionales en formato JSON"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD SECCIÓN DE ENCUESTA
+    %% Permite organizar las encuestas en secciones lógicas
+    %% Facilita la navegación y estructura de encuestas complejas
+    %% -----------------------------------------------------------------
+    SURVEY_SECTIONS {
+        uuid id PK "Identificador único de la sección - Primary Key"
+        uuid survey_id FK "ID de la encuesta padre - Foreign Key a SURVEYS"
+        varchar title "Título de la sección - máximo 255 caracteres"
+        text description "Descripción de la sección - opcional"
+        int order_index "Orden de la sección dentro de la encuesta - inicia en 1"
+        boolean is_required "Sección obligatoria - todas las preguntas deben responderse"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD PREGUNTA
+    %% Preguntas individuales con diferentes tipos y configuraciones
+    %% Soporta validación y opciones múltiples según el tipo
+    %% -----------------------------------------------------------------
+    QUESTIONS {
+        uuid id PK "Identificador único de la pregunta - Primary Key"
+        uuid section_id FK "ID de la sección padre - Foreign Key a SURVEY_SECTIONS"
+        varchar title "Título/texto de la pregunta - máximo 500 caracteres"
+        text description "Descripción adicional o instrucciones - opcional"
+        enum type "Tipo: multiple_choice, single_choice, text, number, rating, boolean, date"
+        json options "Opciones para preguntas de selección en formato JSON"
+        json validation_rules "Reglas de validación específicas en formato JSON"
+        int order_index "Orden dentro de la sección - inicia en 1"
+        boolean is_required "Pregunta obligatoria - debe responderse para continuar"
+        int points "Puntos asignados para encuestas con sistema de puntaje"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD RESPUESTA DE ENCUESTA
+    %% Registro de participación completa en una encuesta
+    %% Maneja tanto usuarios registrados como anónimos
+    %% -----------------------------------------------------------------
+    SURVEY_RESPONSES {
+        uuid id PK "Identificador único de la respuesta - Primary Key"
+        uuid survey_id FK "ID de la encuesta - Foreign Key a SURVEYS"
+        uuid user_id FK "ID del usuario - Foreign Key a USERS, NULL si anónimo"
+        varchar session_id "ID de sesión para respuestas anónimas - UUID generado"
+        enum status "Estado: in_progress, completed, abandoned - tracking del progreso"
+        json metadata "Metadatos: IP, browser, dispositivo, geolocalización"
+        timestamp started_at "Fecha y hora de inicio de la respuesta"
+        timestamp completed_at "Fecha y hora de finalización - NULL si no completada"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD RESPUESTA INDIVIDUAL
+    %% Respuestas específicas a preguntas individuales
+    %% Diseño flexible para soportar todos los tipos de pregunta
+    %% -----------------------------------------------------------------
+    QUESTION_RESPONSES {
+        uuid id PK "Identificador único de la respuesta individual - Primary Key"
+        uuid survey_response_id FK "ID de la respuesta de encuesta - Foreign Key a SURVEY_RESPONSES"
+        uuid question_id FK "ID de la pregunta - Foreign Key a QUESTIONS"
+        text answer_text "Respuesta en formato texto - para preguntas abiertas"
+        json answer_data "Respuesta estructurada en JSON - para opciones múltiples"
+        decimal answer_numeric "Respuesta numérica - para ratings y números"
+        datetime answer_date "Respuesta de fecha - para preguntas temporales"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD ANÁLISIS DE ENCUESTA
+    %% Estadísticas precalculadas y métricas de rendimiento
+    %% Se actualiza periódicamente para optimizar consultas
+    %% -----------------------------------------------------------------
+    SURVEY_ANALYTICS {
+        uuid id PK "Identificador único del análisis - Primary Key"
+        uuid survey_id FK "ID de la encuesta - Foreign Key a SURVEYS"
+        int total_responses "Total de respuestas iniciadas"
+        int completed_responses "Respuestas completadas exitosamente"
+        int abandoned_responses "Respuestas abandonadas antes de completar"
+        decimal completion_rate "Tasa de finalización como porcentaje (0-100)"
+        decimal average_time "Tiempo promedio de respuesta en minutos"
+        json question_stats "Estadísticas detalladas por pregunta en JSON"
+        json demographic_data "Datos demográficos agregados en JSON"
+        timestamp calculated_at "Fecha y hora del último cálculo"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD EXPORTACIÓN
+    %% Gestión de exportaciones de datos en diferentes formatos
+    %% Incluye control de acceso y expiración de archivos
+    %% -----------------------------------------------------------------
+    EXPORTS {
+        uuid id PK "Identificador único de la exportación - Primary Key"
+        uuid survey_id FK "ID de la encuesta - Foreign Key a SURVEYS"
+        uuid requested_by FK "ID del usuario solicitante - Foreign Key a USERS"
+        enum format "Formato de exportación: csv, excel, pdf, json"
+        enum status "Estado: pending, processing, completed, failed"
+        varchar file_path "Ruta del archivo generado en el sistema de archivos"
+        json export_options "Opciones de exportación personalizadas en JSON"
+        timestamp requested_at "Fecha y hora de solicitud de exportación"
+        timestamp completed_at "Fecha y hora de finalización - NULL si no completada"
+        timestamp expires_at "Fecha de expiración del archivo por seguridad"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD INVITACIÓN A ENCUESTA
+    %% Sistema de invitaciones para encuestas privadas
+    %% Controla acceso mediante tokens únicos y límites de uso
+    %% -----------------------------------------------------------------
+    SURVEY_INVITATIONS {
+        uuid id PK "Identificador único de la invitación - Primary Key"
+        uuid survey_id FK "ID de la encuesta - Foreign Key a SURVEYS"
+        uuid invited_by FK "ID del usuario que envió la invitación - Foreign Key a USERS"
+        varchar email "Email del invitado - para envío de notificaciones"
+        varchar invitation_token UK "Token único de invitación - 32 caracteres"
+        enum status "Estado: pending, accepted, declined, expired"
+        int max_responses "Máximo número de respuestas permitidas por invitación"
+        int used_responses "Número de respuestas ya utilizadas"
+        timestamp sent_at "Fecha y hora de envío de la invitación"
+        timestamp accepted_at "Fecha y hora de aceptación - NULL si no aceptada"
+        timestamp expires_at "Fecha de expiración de la invitación"
+        timestamp created_at "Fecha de creación del registro"
+        timestamp updated_at "Fecha de última actualización del registro"
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD AUDITORÍA
+    %% Registro completo de todas las acciones del sistema
+    %% Esencial para seguridad, compliance y debugging
+    %% -----------------------------------------------------------------
+    AUDIT_LOGS {
+        uuid id PK "Identificador único del log - Primary Key"
+        uuid user_id FK "ID del usuario - Foreign Key a USERS, NULL para acciones del sistema"
+        varchar entity_type "Tipo de entidad afectada: users, surveys, questions, etc."
+        uuid entity_id "ID de la entidad específica afectada"
+        enum action "Acción realizada: create, update, delete, view, export, login"
+        json old_values "Valores anteriores del registro en JSON - para updates"
+        json new_values "Valores nuevos del registro en JSON - para creates/updates"
+        varchar ip_address "Dirección IP del cliente - para seguridad"
+        varchar user_agent "User Agent del navegador - para análisis de uso"
+        timestamp created_at "Fecha y hora exacta de la acción"
+    }
+
+    %% =================================================================
+    %% RELACIONES ENTRE ENTIDADES
+    %% Definición de cardinalidades y reglas de integridad referencial
+    %% =================================================================
+
+    %% Usuario-Encuesta: Un usuario puede crear múltiples encuestas
+    %% Relación 1:N con eliminación en cascada opcional
+    USERS ||--o{ SURVEYS : "creates (creator_id)"
+    
+    %% Encuesta-Sección: Una encuesta contiene múltiples secciones organizadas
+    %% Relación 1:N con eliminación en cascada obligatoria
+    SURVEYS ||--o{ SURVEY_SECTIONS : "contains (survey_id)"
+    
+    %% Sección-Pregunta: Una sección contiene múltiples preguntas ordenadas
+    %% Relación 1:N con eliminación en cascada obligatoria
+    SURVEY_SECTIONS ||--o{ QUESTIONS : "contains (section_id)"
+    
+    %% Encuesta-Respuesta: Una encuesta puede recibir múltiples respuestas
+    %% Relación 1:N con preservación de datos históricos
+    SURVEYS ||--o{ SURVEY_RESPONSES : "receives (survey_id)"
+    
+    %% Usuario-Respuesta: Un usuario puede responder múltiples encuestas
+    %% Relación 1:N opcional (permite respuestas anónimas)
+    USERS ||--o{ SURVEY_RESPONSES : "answers (user_id)"
+    
+    %% Respuesta-RespuestaIndividual: Una respuesta contiene múltiples respuestas individuales
+    %% Relación 1:N con eliminación en cascada obligatoria
+    SURVEY_RESPONSES ||--o{ QUESTION_RESPONSES : "contains (survey_response_id)"
+    
+    %% Pregunta-RespuestaIndividual: Una pregunta recibe múltiples respuestas
+    %% Relación 1:N con preservación de datos para análisis
+    QUESTIONS ||--o{ QUESTION_RESPONSES : "receives (question_id)"
+    
+    %% Encuesta-Análisis: Una encuesta tiene múltiples análisis históricos
+    %% Relación 1:N para tracking de evolución de métricas
+    SURVEYS ||--o{ SURVEY_ANALYTICS : "analyzed_by (survey_id)"
+    
+    %% Encuesta-Exportación: Una encuesta puede ser exportada múltiples veces
+    %% Relación 1:N con control de acceso por usuario
+    SURVEYS ||--o{ EXPORTS : "exported_as (survey_id)"
+    
+    %% Usuario-Exportación: Un usuario puede solicitar múltiples exportaciones
+    %% Relación 1:N para tracking de solicitudes por usuario
+    USERS ||--o{ EXPORTS : "requests (requested_by)"
+    
+    %% Encuesta-Invitación: Una encuesta puede tener múltiples invitaciones
+    %% Relación 1:N para encuestas privadas con acceso controlado
+    SURVEYS ||--o{ SURVEY_INVITATIONS : "has (survey_id)"
+    
+    %% Usuario-Invitación: Un usuario puede enviar múltiples invitaciones
+    %% Relación 1:N para tracking de quién invita
+    USERS ||--o{ SURVEY_INVITATIONS : "sends (invited_by)"
+    
+    %% Usuario-Auditoría: Un usuario genera múltiples entradas de auditoría
+    %% Relación 1:N para trazabilidad completa de acciones
+    USERS ||--o{ AUDIT_LOGS : "generates (user_id)"
+
+    %% =================================================================
+    %% NOTAS DE IMPLEMENTACIÓN
+    %% - Todas las Primary Keys son UUID v4 para mejor distribución y seguridad
+    %% - Los timestamps utilizan zona horaria UTC para consistencia global
+    %% - Los campos JSON permiten flexibilidad sin comprometer estructura
+    %% - Los enums están definidos a nivel de aplicación para mejor rendimiento
+    %% - Índices recomendados en FK, campos de búsqueda y timestamps
+    %% - Soft deletes implementados mediante campos 'deleted_at' donde aplique
+    %% =================================================================

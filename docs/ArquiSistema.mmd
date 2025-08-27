@@ -1,0 +1,316 @@
+graph TB
+    %% =================================================================
+    %% PULSESURVEY - DIAGRAMA DE ARQUITECTURA DEL SISTEMA
+    %% Arquitectura de microservicios distribuida con escalabilidad horizontal
+    %% Patrón: Domain-Driven Design + Event-Driven Architecture
+    %% Autor: GitHub Copilot para ShivaAtom
+    %% Fecha: 2025-08-23
+    %% =================================================================
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE PRESENTACIÓN - FRONTEND
+    %% React SPA con PWA capabilities y CDN para assets estáticos
+    %% -----------------------------------------------------------------
+    subgraph "🌐 CAPA DE PRESENTACIÓN"
+        subgraph "Frontend Applications"
+            SPA[("📱 React SPA<br/>TypeScript + Vite<br/>Material-UI<br/>Redux Toolkit")]
+            PWA[("📲 PWA Support<br/>Service Workers<br/>Offline Capabilities<br/>Push Notifications")]
+            MOBILE[("📱 Mobile App<br/>React Native<br/>Expo Framework<br/>Native Features")]
+        end
+        
+        subgraph "Content Delivery"
+            CDN[("🌍 CDN<br/>CloudFront<br/>Static Assets<br/>Global Distribution")]
+            DNS[("🔍 DNS<br/>Route 53<br/>Load Balancing<br/>Failover")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE GATEWAY Y SEGURIDAD
+    %% API Gateway con autenticación, rate limiting y routing
+    %% -----------------------------------------------------------------
+    subgraph "🛡️ CAPA DE GATEWAY Y SEGURIDAD"
+        subgraph "API Gateway Layer"
+            GATEWAY[("🚪 API Gateway<br/>AWS API Gateway<br/>Rate Limiting<br/>Request Routing<br/>CORS Management")]
+            
+            AUTH_SERVICE[("🔐 Auth Service<br/>JWT Management<br/>OAuth Integration<br/>Session Control<br/>User Verification")]
+            
+            RATE_LIMITER[("⏱️ Rate Limiter<br/>Redis-based<br/>User & IP Limits<br/>Sliding Window")]
+        end
+        
+        subgraph "Security Services"
+            WAF[("🛡️ Web Application Firewall<br/>AWS WAF<br/>DDoS Protection<br/>IP Filtering")]
+            
+            SSL[("🔒 SSL/TLS<br/>Certificate Manager<br/>End-to-end Encryption<br/>HTTPS Enforcement")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE APLICACIÓN - MICROSERVICIOS
+    %% Servicios de dominio con responsabilidades específicas
+    %% -----------------------------------------------------------------
+    subgraph "⚙️ CAPA DE APLICACIÓN - MICROSERVICIOS"
+        subgraph "Core Business Services"
+            USER_SVC[("👤 User Service<br/>Node.js + Express<br/>User Management<br/>Profile Operations<br/>Account Settings")]
+            
+            SURVEY_SVC[("📋 Survey Service<br/>Node.js + Express<br/>Survey CRUD<br/>Publishing Logic<br/>Version Control")]
+            
+            RESPONSE_SVC[("📝 Response Service<br/>Node.js + Express<br/>Answer Collection<br/>Progress Tracking<br/>Validation Rules")]
+            
+            ANALYTICS_SVC[("📊 Analytics Service<br/>Python + FastAPI<br/>Real-time Stats<br/>Data Processing<br/>ML Insights")]
+        end
+        
+        subgraph "Supporting Services"
+            NOTIFICATION_SVC[("📧 Notification Service<br/>Node.js + Bull Queue<br/>Email/SMS/Push<br/>Template Engine<br/>Delivery Tracking")]
+            
+            EXPORT_SVC[("📄 Export Service<br/>Python + Celery<br/>File Generation<br/>Format Conversion<br/>Background Processing")]
+            
+            INVITATION_SVC[("💌 Invitation Service<br/>Node.js + Express<br/>Token Management<br/>Email Integration<br/>Access Control")]
+            
+            AUDIT_SVC[("📝 Audit Service<br/>Node.js + Express<br/>Activity Logging<br/>Security Events<br/>Compliance Tracking")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE COMUNICACIÓN Y EVENTOS
+    %% Message brokers y event streaming para comunicación asíncrona
+    %% -----------------------------------------------------------------
+    subgraph "📡 CAPA DE COMUNICACIÓN Y EVENTOS"
+        subgraph "Message Brokers"
+            REDIS_QUEUE[("🔴 Redis Queue<br/>Bull/BullMQ<br/>Job Processing<br/>Real-time Tasks<br/>Session Storage")]
+            
+            KAFKA[("📨 Apache Kafka<br/>Event Streaming<br/>Domain Events<br/>Data Pipeline<br/>Event Sourcing")]
+            
+            WEBSOCKET[("🔌 WebSocket Server<br/>Socket.io<br/>Real-time Updates<br/>Live Analytics<br/>Collaboration")]
+        end
+        
+        subgraph "Event Processing"
+            EVENT_BUS[("🚌 Event Bus<br/>Domain Events<br/>Saga Pattern<br/>Event Replay<br/>Distributed Transactions")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE DATOS
+    %% Bases de datos especializadas y sistemas de almacenamiento
+    %% -----------------------------------------------------------------
+    subgraph "💾 CAPA DE DATOS"
+        subgraph "Primary Databases"
+            POSTGRES[("🐘 PostgreSQL<br/>Primary Database<br/>ACID Compliance<br/>Relational Data<br/>JSON Support")]
+            
+            MONGO[("🍃 MongoDB<br/>Document Store<br/>Survey Responses<br/>Analytics Data<br/>Flexible Schema")]
+        end
+        
+        subgraph "Caching & Search"
+            REDIS_CACHE[("🔴 Redis Cache<br/>Application Cache<br/>Session Store<br/>Real-time Data<br/>Pub/Sub")]
+            
+            ELASTICSEARCH[("🔍 Elasticsearch<br/>Full-text Search<br/>Analytics Engine<br/>Log Aggregation<br/>Monitoring")]
+        end
+        
+        subgraph "File Storage"
+            S3[("📦 Amazon S3<br/>File Storage<br/>Export Files<br/>Media Assets<br/>Backup Storage")]
+            
+            FILE_SVC[("📁 File Service<br/>Upload Management<br/>Image Processing<br/>CDN Integration<br/>Metadata Tracking")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE INFRAESTRUCTURA
+    %% Containerización, orquestación y servicios cloud
+    %% -----------------------------------------------------------------
+    subgraph "🏗️ CAPA DE INFRAESTRUCTURA"
+        subgraph "Container Platform"
+            DOCKER[("🐳 Docker<br/>Containerization<br/>Image Management<br/>Multi-stage Builds<br/>Security Scanning")]
+            
+            KUBERNETES[("☸️ Kubernetes (EKS)<br/>Container Orchestration<br/>Auto-scaling<br/>Service Discovery<br/>Rolling Deployments")]
+        end
+        
+        subgraph "Cloud Services (AWS)"
+            EC2[("🖥️ EC2 Instances<br/>Compute Resources<br/>Auto Scaling Groups<br/>Load Balancers<br/>Multi-AZ Deployment")]
+            
+            RDS[("🗄️ RDS<br/>Managed PostgreSQL<br/>Multi-AZ<br/>Read Replicas<br/>Automated Backups")]
+            
+            ELASTICACHE[("⚡ ElastiCache<br/>Managed Redis<br/>Cluster Mode<br/>High Availability<br/>Automatic Failover")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE MONITOREO Y OBSERVABILIDAD
+    %% Logging, monitoring, tracing y alerting
+    %% -----------------------------------------------------------------
+    subgraph "📈 CAPA DE MONITOREO Y OBSERVABILIDAD"
+        subgraph "Monitoring Stack"
+            PROMETHEUS[("📊 Prometheus<br/>Metrics Collection<br/>Time Series DB<br/>Alert Manager<br/>Service Discovery")]
+            
+            GRAFANA[("📈 Grafana<br/>Visualization<br/>Dashboards<br/>Alerting<br/>Data Source Integration")]
+            
+            JAEGER[("🔍 Jaeger<br/>Distributed Tracing<br/>Request Flow<br/>Performance Analysis<br/>Microservice Debugging")]
+        end
+        
+        subgraph "Logging & Analytics"
+            ELK[("📋 ELK Stack<br/>Elasticsearch<br/>Logstash<br/>Kibana<br/>Log Analysis")]
+            
+            CLOUDWATCH[("☁️ CloudWatch<br/>AWS Metrics<br/>Log Groups<br/>Custom Metrics<br/>Alarms")]
+        end
+    end
+
+    %% -----------------------------------------------------------------
+    %% CAPA DE CI/CD Y DESARROLLO
+    %% Pipeline de desarrollo, testing y deployment
+    %% -----------------------------------------------------------------
+    subgraph "🚀 CAPA DE CI/CD Y DESARROLLO"
+        subgraph "Development Tools"
+            GITHUB[("🐙 GitHub<br/>Source Control<br/>Code Reviews<br/>Issue Tracking<br/>Project Management")]
+            
+            ACTIONS[("⚡ GitHub Actions<br/>CI/CD Pipeline<br/>Automated Testing<br/>Security Scanning<br/>Deployment")]
+        end
+        
+        subgraph "Quality Assurance"
+            SONARQUBE[("🔍 SonarQube<br/>Code Quality<br/>Security Analysis<br/>Technical Debt<br/>Coverage Reports")]
+            
+            TESTING[("🧪 Testing Stack<br/>Unit Tests (Jest)<br/>Integration Tests<br/>E2E Tests (Playwright)<br/>Load Tests (K6)")]
+        end
+    end
+
+    %% =================================================================
+    %% FLUJOS DE DATOS Y COMUNICACIÓN
+    %% Define las conexiones entre componentes del sistema
+    %% =================================================================
+
+    %% Frontend to Gateway
+    SPA --> CDN
+    PWA --> CDN
+    MOBILE --> CDN
+    CDN --> DNS
+    DNS --> GATEWAY
+
+    %% Gateway to Security
+    GATEWAY --> WAF
+    GATEWAY --> SSL
+    GATEWAY --> AUTH_SERVICE
+    GATEWAY --> RATE_LIMITER
+
+    %% Gateway to Services
+    GATEWAY --> USER_SVC
+    GATEWAY --> SURVEY_SVC
+    GATEWAY --> RESPONSE_SVC
+    GATEWAY --> ANALYTICS_SVC
+
+    %% Services Communication
+    USER_SVC --> NOTIFICATION_SVC
+    SURVEY_SVC --> ANALYTICS_SVC
+    RESPONSE_SVC --> ANALYTICS_SVC
+    SURVEY_SVC --> INVITATION_SVC
+    USER_SVC --> AUDIT_SVC
+    SURVEY_SVC --> AUDIT_SVC
+
+    %% Event Communication
+    USER_SVC --> EVENT_BUS
+    SURVEY_SVC --> EVENT_BUS
+    RESPONSE_SVC --> EVENT_BUS
+    EVENT_BUS --> KAFKA
+    EVENT_BUS --> WEBSOCKET
+
+    %% Queue Processing
+    NOTIFICATION_SVC --> REDIS_QUEUE
+    EXPORT_SVC --> REDIS_QUEUE
+    ANALYTICS_SVC --> REDIS_QUEUE
+
+    %% Data Layer Connections
+    USER_SVC --> POSTGRES
+    SURVEY_SVC --> POSTGRES
+    INVITATION_SVC --> POSTGRES
+    AUDIT_SVC --> POSTGRES
+    
+    RESPONSE_SVC --> MONGO
+    ANALYTICS_SVC --> MONGO
+    ANALYTICS_SVC --> ELASTICSEARCH
+
+    %% Caching
+    USER_SVC --> REDIS_CACHE
+    SURVEY_SVC --> REDIS_CACHE
+    RESPONSE_SVC --> REDIS_CACHE
+    AUTH_SERVICE --> REDIS_CACHE
+
+    %% File Storage
+    EXPORT_SVC --> S3
+    FILE_SVC --> S3
+    SURVEY_SVC --> FILE_SVC
+
+    %% Real-time Updates
+    WEBSOCKET --> SPA
+    WEBSOCKET --> PWA
+    RESPONSE_SVC --> WEBSOCKET
+    ANALYTICS_SVC --> WEBSOCKET
+
+    %% Infrastructure
+    DOCKER --> KUBERNETES
+    KUBERNETES --> EC2
+    POSTGRES --> RDS
+    REDIS_CACHE --> ELASTICACHE
+
+    %% Monitoring
+    USER_SVC --> PROMETHEUS
+    SURVEY_SVC --> PROMETHEUS
+    RESPONSE_SVC --> PROMETHEUS
+    ANALYTICS_SVC --> PROMETHEUS
+    PROMETHEUS --> GRAFANA
+
+    %% Logging
+    USER_SVC --> ELK
+    SURVEY_SVC --> ELK
+    RESPONSE_SVC --> ELK
+    ANALYTICS_SVC --> ELK
+    ELK --> CLOUDWATCH
+
+    %% Tracing
+    USER_SVC --> JAEGER
+    SURVEY_SVC --> JAEGER
+    RESPONSE_SVC --> JAEGER
+    ANALYTICS_SVC --> JAEGER
+
+    %% CI/CD Flow
+    GITHUB --> ACTIONS
+    ACTIONS --> SONARQUBE
+    ACTIONS --> TESTING
+    ACTIONS --> DOCKER
+    ACTIONS --> KUBERNETES
+
+    %% =================================================================
+    %% NOTAS DE ARQUITECTURA Y PATRONES IMPLEMENTADOS
+    %% 
+    %% PATRONES DE DISEÑO:
+    %% - Microservices Architecture: Servicios independientes y escalables
+    %% - Domain-Driven Design: Organización por dominios de negocio
+    %% - Event-Driven Architecture: Comunicación asíncrona via eventos
+    %% - CQRS: Separación de comandos y consultas en analytics
+    %% - Saga Pattern: Transacciones distribuidas
+    %% - Repository Pattern: Abstracción de acceso a datos
+    %% - Circuit Breaker: Tolerancia a fallos entre servicios
+    %% - API Gateway Pattern: Punto único de entrada
+    %% 
+    %% PRINCIPIOS DE ESCALABILIDAD:
+    %% - Horizontal Scaling: Auto-scaling de pods en Kubernetes
+    %% - Database Sharding: Particionamiento de datos por tenant
+    %% - Read Replicas: Separación de lecturas y escrituras
+    %% - Caching Strategy: Multi-nivel (Redis, CDN, Browser)
+    %% - Asynchronous Processing: Queues para operaciones pesadas
+    %% 
+    %% SEGURIDAD:
+    %% - Zero Trust Architecture: Verificación en cada capa
+    %% - JWT Tokens: Autenticación stateless
+    %% - Rate Limiting: Protección contra abuso
+    %% - WAF: Filtrado de tráfico malicioso
+    %% - Encryption: En tránsito y en reposo
+    %% - RBAC: Control de acceso basado en roles
+    %% 
+    %% OBSERVABILIDAD:
+    %% - Three Pillars: Metrics, Logs, Traces
+    %% - Distributed Tracing: Seguimiento de requests
+    %% - Real-time Monitoring: Alertas proactivas
+    %% - SLA/SLO Tracking: Métricas de confiabilidad
+    %% 
+    %% DISASTER RECOVERY:
+    %% - Multi-AZ Deployment: Alta disponibilidad
+    %% - Automated Backups: Recuperación de datos
+    %% - Blue-Green Deployment: Despliegues sin downtime
+    %% - Circuit Breakers: Prevención de fallos en cascada
+    %% =================================================================

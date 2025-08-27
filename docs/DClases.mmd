@@ -1,0 +1,604 @@
+classDiagram
+    %% =================================================================
+    %% PULSESURVEY - DIAGRAMA DE CLASES
+    %% Estructura orientada a objetos para backend del sistema
+    %% Patrón de arquitectura: MVC con Repository Pattern y Service Layer
+    %% Autor: GitHub Copilot para ShivaAtom
+    %% Fecha: 2025-08-23
+    %% =================================================================
+
+    %% -----------------------------------------------------------------
+    %% CLASE BASE ABSTRACTA
+    %% Proporciona funcionalidad común para todas las entidades
+    %% Implementa soft deletes y auditoría básica
+    %% -----------------------------------------------------------------
+    class BaseEntity {
+        <<abstract>>
+        -UUID id
+        -DateTime createdAt
+        -DateTime updatedAt
+        -DateTime deletedAt
+        +getId() UUID
+        +getCreatedAt() DateTime
+        +getUpdatedAt() DateTime
+        +isDeleted() Boolean
+        +markAsDeleted() void
+        +restore() void
+        +toJson() String
+        +fromJson(String json) BaseEntity
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD USUARIO
+    %% Manejo completo de usuarios con autenticación y roles
+    %% Implementa métodos de seguridad y validación
+    %% -----------------------------------------------------------------
+    class User {
+        -String email
+        -String passwordHash
+        -String firstName
+        -String lastName
+        -UserRole role
+        -Boolean isActive
+        -DateTime emailVerifiedAt
+        -String avatarUrl
+        +User(String email, String password, String firstName, String lastName)
+        +authenticate(String password) Boolean
+        +hashPassword(String password) String
+        +verifyEmail() void
+        +resetPassword(String newPassword) void
+        +updateProfile(String firstName, String lastName, String avatarUrl) void
+        +hasPermission(Permission permission) Boolean
+        +isAdmin() Boolean
+        +isCreator() Boolean
+        +activate() void
+        +deactivate() void
+        +getFullName() String
+        +canCreateSurvey() Boolean
+        +canViewSurvey(Survey survey) Boolean
+        +canEditSurvey(Survey survey) Boolean
+        +canDeleteSurvey(Survey survey) Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENUMERACIÓN ROLES DE USUARIO
+    %% Define los diferentes tipos de usuarios del sistema
+    %% Determina permisos y capacidades específicas
+    %% -----------------------------------------------------------------
+    class UserRole {
+        <<enumeration>>
+        ADMIN
+        CREATOR
+        VIEWER
+        +getPermissions() List~Permission~
+        +getDescription() String
+        +canCreate() Boolean
+        +canEdit() Boolean
+        +canDelete() Boolean
+        +canExport() Boolean
+        +canInvite() Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD ENCUESTA
+    %% Clase central del sistema con lógica de negocio compleja
+    %% Maneja estados, configuraciones y validaciones
+    %% -----------------------------------------------------------------
+    class Survey {
+        -UUID creatorId
+        -String title
+        -String description
+        -String uniqueCode
+        -SurveyStatus status
+        -Boolean isPublic
+        -Boolean allowAnonymous
+        -Boolean showResults
+        -DateTime startDate
+        -DateTime endDate
+        -SurveySettings settings
+        +Survey(String title, String description, User creator)
+        +generateUniqueCode() String
+        +addSection(SurveySection section) void
+        +removeSection(UUID sectionId) void
+        +reorderSections(List~UUID~ sectionIds) void
+        +publish() void
+        +close() void
+        +archive() void
+        +isActive() Boolean
+        +isPublished() Boolean
+        +canReceiveResponses() Boolean
+        +getTotalResponses() Integer
+        +getCompletionRate() Double
+        +validateConfiguration() ValidationResult
+        +clone() Survey
+        +exportData(ExportFormat format) Export
+        +generateQRCode() String
+        +getPublicUrl() String
+        +inviteParticipants(List~String~ emails) List~SurveyInvitation~
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENUMERACIÓN ESTADO DE ENCUESTA
+    %% Define el ciclo de vida completo de una encuesta
+    %% Controla transiciones válidas entre estados
+    %% -----------------------------------------------------------------
+    class SurveyStatus {
+        <<enumeration>>
+        DRAFT
+        ACTIVE
+        CLOSED
+        ARCHIVED
+        +canTransitionTo(SurveyStatus newStatus) Boolean
+        +getValidTransitions() List~SurveyStatus~
+        +getDescription() String
+        +isEditable() Boolean
+        +canReceiveResponses() Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% CLASE CONFIGURACIONES DE ENCUESTA
+    %% Almacena configuraciones avanzadas y personalizaciones
+    %% Permite flexibilidad sin modificar estructura principal
+    %% -----------------------------------------------------------------
+    class SurveySettings {
+        -Boolean requireLogin
+        -Boolean oneResponsePerUser
+        -Boolean allowEditResponse
+        -Boolean showProgressBar
+        -Boolean randomizeQuestions
+        -Boolean randomizeOptions
+        -Integer timeLimit
+        -String thankYouMessage
+        -String redirectUrl
+        -Boolean collectMetadata
+        -Boolean enableNotifications
+        +SurveySettings()
+        +setDefaultSettings() void
+        +validate() ValidationResult
+        +merge(SurveySettings other) SurveySettings
+        +toJson() String
+        +fromJson(String json) SurveySettings
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD SECCIÓN DE ENCUESTA
+    %% Organización lógica de preguntas dentro de una encuesta
+    %% Permite navegación estructurada y validación por bloques
+    %% -----------------------------------------------------------------
+    class SurveySection {
+        -UUID surveyId
+        -String title
+        -String description
+        -Integer orderIndex
+        -Boolean isRequired
+        +SurveySection(String title, Survey survey)
+        +addQuestion(Question question) void
+        +removeQuestion(UUID questionId) void
+        +reorderQuestions(List~UUID~ questionIds) void
+        +moveUp() void
+        +moveDown() void
+        +getQuestionCount() Integer
+        +validate() ValidationResult
+        +clone() SurveySection
+        +isComplete(SurveyResponse response) Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD PREGUNTA
+    %% Preguntas individuales con tipos específicos y validaciones
+    %% Soporte para múltiples formatos y reglas de negocio
+    %% -----------------------------------------------------------------
+    class Question {
+        -UUID sectionId
+        -String title
+        -String description
+        -QuestionType type
+        -ValidationRules validationRules
+        -Integer orderIndex
+        -Boolean isRequired
+        -Integer points
+        +Question(String title, QuestionType type, SurveySection section)
+        +addOption(QuestionOption option) void
+        +removeOption(UUID optionId) void
+        +setValidation(ValidationRules rules) void
+        +moveUp() void
+        +moveDown() void
+        +validate() ValidationResult
+        +validateResponse(Object response) ValidationResult
+        +getResponseCount() Integer
+        +getStatistics() QuestionStatistics
+        +clone() Question
+        +isAnswered(SurveyResponse response) Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENUMERACIÓN TIPO DE PREGUNTA
+    %% Define todos los tipos de preguntas soportados
+    %% Cada tipo tiene comportamientos específicos de validación
+    %% -----------------------------------------------------------------
+    class QuestionType {
+        <<enumeration>>
+        MULTIPLE_CHOICE
+        SINGLE_CHOICE
+        TEXT
+        TEXTAREA
+        NUMBER
+        EMAIL
+        DATE
+        TIME
+        DATETIME
+        RATING
+        BOOLEAN
+        FILE_UPLOAD
+        SLIDER
+        MATRIX
+        +getValidationSchema() Schema
+        +getDefaultOptions() List~QuestionOption~
+        +requiresOptions() Boolean
+        +supportsPoints() Boolean
+        +getInputType() String
+    }
+
+    %% -----------------------------------------------------------------
+    %% CLASE OPCIÓN DE PREGUNTA
+    %% Opciones para preguntas de selección múltiple o única
+    %% Incluye lógica condicional y puntuación
+    %% -----------------------------------------------------------------
+    class QuestionOption {
+        -UUID questionId
+        -String text
+        -String value
+        -Integer orderIndex
+        -Integer points
+        -Boolean isCorrect
+        -String imageUrl
+        +QuestionOption(String text, String value, Question question)
+        +moveUp() void
+        +moveDown() void
+        +isSelected(QuestionResponse response) Boolean
+        +getSelectionCount() Integer
+    }
+
+    %% -----------------------------------------------------------------
+    %% CLASE REGLAS DE VALIDACIÓN
+    %% Define reglas de validación específicas por pregunta
+    %% Permite validación del lado cliente y servidor
+    %% -----------------------------------------------------------------
+    class ValidationRules {
+        -Integer minLength
+        -Integer maxLength
+        -String pattern
+        -Number minValue
+        -Number maxValue
+        -Boolean required
+        -List~String~ allowedFileTypes
+        -Integer maxFileSize
+        -List~String~ customRules
+        +ValidationRules()
+        +addRule(String rule, Object value) void
+        +removeRule(String rule) void
+        +validate(Object value) ValidationResult
+        +getClientSideRules() String
+        +merge(ValidationRules other) ValidationRules
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD RESPUESTA DE ENCUESTA
+    %% Representa una sesión completa de respuesta a una encuesta
+    %% Maneja progreso, persistencia y validación global
+    %% -----------------------------------------------------------------
+    class SurveyResponse {
+        -UUID surveyId
+        -UUID userId
+        -String sessionId
+        -ResponseStatus status
+        -ResponseMetadata metadata
+        -DateTime startedAt
+        -DateTime completedAt
+        +SurveyResponse(Survey survey, User user)
+        +addQuestionResponse(QuestionResponse response) void
+        +updateQuestionResponse(UUID questionId, Object answer) void
+        +getProgress() Double
+        +complete() void
+        +abandon() void
+        +resume() void
+        +isComplete() Boolean
+        +isValid() Boolean
+        +validate() ValidationResult
+        +calculateScore() Integer
+        +getTimeSpent() Duration
+        +getAnswerByQuestion(UUID questionId) QuestionResponse
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENUMERACIÓN ESTADO DE RESPUESTA
+    %% Estados posibles durante el proceso de respuesta
+    %% Permite tracking del progreso del usuario
+    %% -----------------------------------------------------------------
+    class ResponseStatus {
+        <<enumeration>>
+        IN_PROGRESS
+        COMPLETED
+        ABANDONED
+        EXPIRED
+        +canEdit() Boolean
+        +isFinalized() Boolean
+        +getDescription() String
+    }
+
+    %% -----------------------------------------------------------------
+    %% CLASE METADATOS DE RESPUESTA
+    %% Información contextual sobre la respuesta del usuario
+    %% Útil para análisis y detección de patrones
+    %% -----------------------------------------------------------------
+    class ResponseMetadata {
+        -String ipAddress
+        -String userAgent
+        -String browser
+        -String operatingSystem
+        -String device
+        -String country
+        -String city
+        -String referrer
+        -DateTime timezone
+        +ResponseMetadata()
+        +capture(HttpRequest request) void
+        +getLocation() Location
+        +getBrowserInfo() BrowserInfo
+        +getDeviceInfo() DeviceInfo
+        +anonymize() void
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD RESPUESTA INDIVIDUAL
+    %% Respuesta específica a una pregunta individual
+    %% Diseño flexible para soportar todos los tipos de datos
+    %% -----------------------------------------------------------------
+    class QuestionResponse {
+        -UUID surveyResponseId
+        -UUID questionId
+        -String answerText
+        -Object answerData
+        -Number answerNumeric
+        -DateTime answerDate
+        +QuestionResponse(Question question, SurveyResponse surveyResponse)
+        +setTextAnswer(String text) void
+        +setNumericAnswer(Number number) void
+        +setDateAnswer(DateTime date) void
+        +setMultipleChoiceAnswer(List~String~ options) void
+        +setSingleChoiceAnswer(String option) void
+        +setBooleanAnswer(Boolean value) void
+        +getAnswer() Object
+        +getDisplayValue() String
+        +validate() ValidationResult
+        +getPoints() Integer
+        +isCorrect() Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD ANÁLISIS DE ENCUESTA
+    %% Estadísticas precalculadas y métricas de rendimiento
+    %% Se actualiza automáticamente o bajo demanda
+    %% -----------------------------------------------------------------
+    class SurveyAnalytics {
+        -UUID surveyId
+        -Integer totalResponses
+        -Integer completedResponses
+        -Integer abandonedResponses
+        -Double completionRate
+        -Duration averageTime
+        -DateTime calculatedAt
+        +SurveyAnalytics(Survey survey)
+        +calculate() void
+        +calculateQuestionStatistics() void
+        +calculateDemographics() void
+        +getCompletionTrend() List~DataPoint~
+        +getResponseTrend() List~DataPoint~
+        +getDropOffPoints() List~DropOffPoint~
+        +exportStatistics(ExportFormat format) Export
+        +scheduleRecalculation() void
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD EXPORTACIÓN
+    %% Gestión de exportaciones de datos con diferentes formatos
+    %% Procesamiento asíncrono y control de acceso
+    %% -----------------------------------------------------------------
+    class Export {
+        -UUID surveyId
+        -UUID requestedBy
+        -ExportFormat format
+        -ExportStatus status
+        -String filePath
+        -DateTime requestedAt
+        -DateTime completedAt
+        -DateTime expiresAt
+        +Export(Survey survey, User user, ExportFormat format)
+        +process() void
+        +processAsync() CompletableFuture~Export~
+        +getDownloadUrl() String
+        +isExpired() Boolean
+        +isReady() Boolean
+        +extend(Duration duration) void
+        +delete() void
+        +getFileSize() Long
+        +getProgress() Double
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENUMERACIÓN FORMATO DE EXPORTACIÓN
+    %% Formatos soportados para exportación de datos
+    %% Cada formato tiene procesamiento específico
+    %% -----------------------------------------------------------------
+    class ExportFormat {
+        <<enumeration>>
+        CSV
+        EXCEL
+        PDF
+        JSON
+        XML
+        +getContentType() String
+        +getFileExtension() String
+        +supportsCharts() Boolean
+        +supportsFormatting() Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD INVITACIÓN A ENCUESTA
+    %% Sistema de invitaciones para encuestas privadas
+    %% Control de acceso mediante tokens y límites
+    %% -----------------------------------------------------------------
+    class SurveyInvitation {
+        -UUID surveyId
+        -UUID invitedBy
+        -String email
+        -String invitationToken
+        -InvitationStatus status
+        -Integer maxResponses
+        -Integer usedResponses
+        -DateTime sentAt
+        -DateTime acceptedAt
+        -DateTime expiresAt
+        +SurveyInvitation(Survey survey, String email, User inviter)
+        +generateToken() String
+        +send() void
+        +accept() void
+        +decline() void
+        +expire() void
+        +isValid() Boolean
+        +canUse() Boolean
+        +useResponse() void
+        +resend() void
+        +getAcceptanceUrl() String
+    }
+
+    %% -----------------------------------------------------------------
+    %% ENTIDAD LOG DE AUDITORÍA
+    %% Registro completo de acciones para seguridad y compliance
+    %% Inmutable una vez creado para integridad
+    %% -----------------------------------------------------------------
+    class AuditLog {
+        -UUID userId
+        -String entityType
+        -UUID entityId
+        -AuditAction action
+        -Object oldValues
+        -Object newValues
+        -String ipAddress
+        -String userAgent
+        +AuditLog(User user, String entityType, UUID entityId, AuditAction action)
+        +setOldValues(Object values) void
+        +setNewValues(Object values) void
+        +setContext(String ipAddress, String userAgent) void
+        +getChangeDescription() String
+        +getEntityName() String
+        +isSecurityRelevant() Boolean
+    }
+
+    %% -----------------------------------------------------------------
+    %% CLASES DE SERVICIOS
+    %% Capa de servicios que implementa la lógica de negocio
+    %% Coordinan operaciones entre múltiples entidades
+    %% -----------------------------------------------------------------
+    class UserService {
+        -UserRepository userRepo
+        -EmailService emailService
+        -SecurityService securityService
+        +register(UserRegistrationDto dto) User
+        +authenticate(String email, String password) AuthenticationResult
+        +resetPassword(String email) void
+        +verifyEmail(String token) Boolean
+        +updateProfile(UUID userId, UserProfileDto dto) User
+        +changePassword(UUID userId, String oldPassword, String newPassword) void
+        +deactivateUser(UUID userId) void
+        +getUserStatistics(UUID userId) UserStatistics
+    }
+
+    class SurveyService {
+        -SurveyRepository surveyRepo
+        -SurveyAnalyticsService analyticsService
+        -NotificationService notificationService
+        +createSurvey(CreateSurveyDto dto, User creator) Survey
+        +updateSurvey(UUID surveyId, UpdateSurveyDto dto) Survey
+        +publishSurvey(UUID surveyId) Survey
+        +closeSurvey(UUID surveyId) Survey
+        +deleteSurvey(UUID surveyId) void
+        +getSurveysByUser(UUID userId) List~Survey~
+        +getPublicSurveys() List~Survey~
+        +getSurveyByCode(String code) Survey
+        +duplicateSurvey(UUID surveyId) Survey
+    }
+
+    class ResponseService {
+        -ResponseRepository responseRepo
+        -SurveyService surveyService
+        -AnalyticsService analyticsService
+        +startResponse(UUID surveyId, User user) SurveyResponse
+        +startAnonymousResponse(UUID surveyId, String sessionId) SurveyResponse
+        +saveAnswer(UUID responseId, UUID questionId, Object answer) QuestionResponse
+        +completeResponse(UUID responseId) SurveyResponse
+        +getResponseProgress(UUID responseId) ResponseProgress
+        +validateResponse(UUID responseId) ValidationResult
+        +getResponsesByUser(UUID userId) List~SurveyResponse~
+    }
+
+    %% =================================================================
+    %% RELACIONES ENTRE CLASES
+    %% Define herencia, composición, agregación y dependencias
+    %% =================================================================
+
+    %% Herencia de BaseEntity
+    BaseEntity <|-- User
+    BaseEntity <|-- Survey  
+    BaseEntity <|-- SurveySection
+    BaseEntity <|-- Question
+    BaseEntity <|-- SurveyResponse
+    BaseEntity <|-- QuestionResponse
+    BaseEntity <|-- SurveyAnalytics
+    BaseEntity <|-- Export
+    BaseEntity <|-- SurveyInvitation
+    BaseEntity <|-- AuditLog
+
+    %% Relaciones de composición y agregación
+    User ||--o{ Survey : creates
+    User ||--o{ SurveyResponse : answers
+    User ||--o{ Export : requests
+    User ||--o{ SurveyInvitation : sends
+    User ||--o{ AuditLog : generates
+    User }|--|| UserRole : has
+
+    Survey ||--o{ SurveySection : contains
+    Survey ||--o{ SurveyResponse : receives
+    Survey ||--o{ SurveyAnalytics : analyzed_by
+    Survey ||--o{ Export : exported_as
+    Survey ||--o{ SurveyInvitation : has
+    Survey }|--|| SurveyStatus : has
+    Survey }|--|| SurveySettings : configured_by
+
+    SurveySection ||--o{ Question : contains
+
+    Question ||--o{ QuestionOption : has
+    Question ||--o{ QuestionResponse : receives
+    Question }|--|| QuestionType : has
+    Question }|--|| ValidationRules : validated_by
+
+    SurveyResponse ||--o{ QuestionResponse : contains
+    SurveyResponse }|--|| ResponseStatus : has
+    SurveyResponse }|--|| ResponseMetadata : has
+
+    Export }|--|| ExportFormat : has
+
+    %% Dependencias de servicios
+    UserService ..> User : manages
+    SurveyService ..> Survey : manages
+    ResponseService ..> SurveyResponse : manages
+
+    %% =================================================================
+    %% NOTAS DE IMPLEMENTACIÓN
+    %% - Patrón Repository para acceso a datos
+    %% - Service Layer para lógica de negocio
+    %% - DTO pattern para transferencia de datos
+    %% - Event-driven architecture para notificaciones
+    %% - Caching strategy para optimización
+    %% - Async processing para operaciones pesadas
+    %% =================================================================

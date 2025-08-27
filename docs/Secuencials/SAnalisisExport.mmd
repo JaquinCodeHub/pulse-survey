@@ -1,0 +1,141 @@
+sequenceDiagram
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 5: ANÁLISIS EN TIEMPO REAL Y EXPORTACIÓN
+    %% Flujo de consulta de analytics y generación de exportaciones
+    %% Incluye caching, procesamiento asíncrono y notificaciones
+    %% -----------------------------------------------------------------
+    participant C as 👨‍💼 Creador
+    participant F as 🌐 Frontend
+    participant G as 🚪 API Gateway
+    participant AS as 📊 Analytics Service
+    participant ES as 📄 Export Service
+    participant DB as 💾 SQLite Database
+    participant Cache as 🔴 Redis Cache
+    participant Q as 📋 Job Queue
+    participant WS as 🔌 WebSocket
+    participant FS as 📁 File Storage
+
+    Note over C,FS: 📊 ANÁLISIS EN TIEMPO REAL Y EXPORTACIÓN
+
+    %% Acceso a analytics
+    C->>F: Accede a analytics de encuesta
+    F->>G: GET /api/v1/surveys/:id/analytics
+    G->>AS: Solicita datos de análisis
+    
+    %% Verificación de cache
+    AS->>Cache: GET analytics:survey_id:latest
+    alt Datos en cache válidos (< 30 segundos)
+        Cache-->>AS: Datos analytics cached
+        AS-->>G: Estadísticas desde cache
+    else Cache miss o expirado
+        AS->>DB: Consulta estadísticas complejas
+        Note over AS,DB: SELECT survey_responses.*,<br/>question_responses.*,<br/>surveys.* para cálculos
+        
+        %% Cálculos de métricas principales
+        AS->>AS: Calcula total_responses
+        AS->>AS: Calcula completion_rate
+        AS->>AS: Calcula average_time
+        AS->>AS: Calcula distribución por pregunta
+        AS->>AS: Calcula trends temporales
+        
+        DB-->>AS: Datos base para cálculos
+        AS->>AS: Procesa analytics complejos
+        AS->>Cache: SET analytics:survey_id:latest TTL=30
+        AS-->>G: Estadísticas calculadas
+    end
+    
+    G-->>F: Datos de analytics
+    F-->>C: Dashboard con métricas en tiempo real
+
+    %% WebSocket para actualizaciones en vivo
+    F->>WS: Suscribe a canal survey:id:updates
+    WS-->>F: Suscripción establecida
+    
+    %% Simulación de nueva respuesta (desde otro flujo)
+    Note over C,FS: ⚡ ACTUALIZACIÓN TIEMPO REAL (Nueva respuesta)
+    AS->>WS: Emit update survey:id:updates
+    WS-->>F: Nueva métrica en tiempo real
+    F->>F: Actualiza gráficos sin refresh
+    F-->>C: Ve actualización inmediata
+
+    %% Solicitud de exportación
+    C->>F: Click "Exportar Datos"
+    F->>F: Muestra modal opciones exportación
+    C->>F: Selecciona formato y opciones
+    F->>G: POST /api/v1/surveys/:id/exports
+    Note over F,G: Body: {format: 'excel', includeMetadata: true, dateRange: {...}}
+    
+    G->>ES: Solicita nueva exportación
+    ES->>DB: Valida permisos y encuesta
+    DB-->>ES: Validación exitosa
+    
+    ES->>DB: INSERT INTO exports (id, survey_id, requested_by, format, status, options, ...)
+    ES->>Q: Encola job procesamiento export
+    Q-->>ES: Job encolado exitosamente
+    
+    ES-->>G: Exportación iniciada (202 Accepted)
+    G-->>F: Confirmación con export_id
+    F-->>C: Muestra "Procesando exportación..."
+
+    %% Procesamiento asíncrono de exportación
+    Note over Q,FS: 🔄 PROCESAMIENTO ASÍNCRONO
+    Q->>ES: Procesa job exportación
+    ES->>DB: UPDATE exports SET status = 'processing'
+    ES->>DB: Consulta masiva de datos
+    
+    Note over ES,DB: Consulta optimizada:<br/>SELECT sr.*, qr.*, q.title, s.title<br/>FROM survey_responses sr<br/>JOIN question_responses qr<br/>JOIN questions q<br/>JOIN survey_sections s<br/>WHERE sr.survey_id = ? AND sr.status = 'completed'
+    
+    DB-->>ES: Dataset completo
+    
+    alt Formato Excel
+        ES->>ES: Genera archivo Excel con multiple sheets
+        ES->>ES: Agrega gráficos si solicitado
+        ES->>ES: Aplica formato y estilos
+    else Formato CSV
+        ES->>ES: Convierte a CSV con headers apropiados
+        ES->>ES: Maneja caracteres especiales
+    else Formato PDF
+        ES->>ES: Genera PDF con tablas y gráficos
+        ES->>ES: Aplica templates de reporte
+    end
+    
+    ES->>FS: Almacena archivo generado
+    FS-->>ES: URL del archivo generado
+    
+    ES->>DB: UPDATE exports SET status = 'completed', file_path = ?, completed_at = CURRENT_TIMESTAMP
+    
+    %% Notificación de completación
+    ES->>WS: Emit export_completed usuario:id
+    WS-->>F: Notificación exportación lista
+    F-->>C: Muestra notificación "Exportación completada"
+
+    %% Descarga del archivo
+    C->>F: Click "Descargar"
+    F->>G: GET /api/v1/exports/:id/download
+    G->>ES: Solicita descarga
+    ES->>DB: Verifica permisos y validez del export
+    
+    alt Export válido y no expirado
+        ES->>FS: Genera URL firmada temporal
+        FS-->>ES: URL de descarga temporal
+        ES-->>G: Redirect a URL de descarga
+        G-->>F: Redirect response
+        F-->>C: Inicia descarga del archivo
+    else Export expirado o inválido
+        ES-->>G: Error 404 o 410 - Export no disponible
+        G-->>F: Error
+        F-->>C: Mensaje "Archivo no disponible, genere nueva exportación"
+    end
+
+    %% Limpieza automática (proceso background)
+    Note over Q,FS: 🧹 LIMPIEZA AUTOMÁTICA
+    Q->>ES: Job limpieza programado (diario)
+    ES->>DB: SELECT * FROM exports WHERE expires_at < CURRENT_TIMESTAMP
+    DB-->>ES: Exports expirados
+    
+    loop Para cada export expirado
+        ES->>FS: Elimina archivo físico
+        ES->>DB: DELETE FROM exports WHERE id = ?
+    end
+    
+    ES->>DB: INSERT INTO audit_logs (action = 'cleanup_expired_exports', ...)

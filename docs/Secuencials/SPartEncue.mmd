@@ -1,0 +1,163 @@
+sequenceDiagram
+    %% -----------------------------------------------------------------
+    %% SECUENCIA 4: PARTICIPACIÓN EN ENCUESTA
+    %% Flujo completo de respuesta desde acceso hasta finalización
+    %% Incluye validaciones, guardado progresivo y actualización de analytics
+    %% -----------------------------------------------------------------
+    participant P as 👥 Participante
+    participant F as 🌐 Frontend
+    participant G as 🚪 API Gateway
+    participant SS as 📋 Survey Service
+    participant RS as 📝 Response Service
+    participant VS as ✅ Validation Service
+    participant AS as 📊 Analytics Service
+    participant DB as 💾 SQLite Database
+    participant WS as 🔌 WebSocket
+    participant C as 🔴 Redis Cache
+
+    Note over P,C: 📝 PARTICIPACIÓN EN ENCUESTA
+
+    %% Acceso a encuesta
+    P->>F: Accede a /s/:code o click enlace
+    F->>G: GET /api/v1/surveys/code/:code
+    G->>SS: Busca encuesta por código
+    SS->>C: Busca en cache primero
+    
+    alt Encuesta en cache
+        C-->>SS: Datos de encuesta
+    else No en cache
+        SS->>DB: SELECT * FROM surveys WHERE unique_code = ? AND status = 'active'
+        DB-->>SS: Datos de encuesta
+        SS->>C: Almacena en cache (TTL 5min)
+    end
+    
+    alt Encuesta no encontrada o inactiva
+        SS-->>G: Error 404 - Encuesta no encontrada
+        G-->>F: Error
+        F-->>P: Página "Encuesta no disponible"
+    else Encuesta válida
+        SS->>DB: SELECT sections.*, questions.*, options.* FROM surveys...
+        Note over SS,DB: JOIN con secciones, preguntas y opciones<br/>ORDER BY sections.order_index, questions.order_index
+        DB-->>SS: Estructura completa
+        SS-->>G: Datos de encuesta
+        G-->>F: Estructura y configuración
+        F-->>P: Muestra página de inicio de encuesta
+    end
+
+    %% Inicio de participación
+    P->>F: Click "Comenzar Encuesta"
+    F->>G: POST /api/v1/surveys/:id/responses
+    Note over F,G: Body: { sessionId (if anonymous), metadata: {timezone, browser, etc} }
+    G->>RS: Inicia nueva respuesta
+    
+    alt Encuesta requiere login y usuario no autenticado
+        RS-->>G: Error 401 - Login requerido
+        G-->>F: Redirige a login
+        F-->>P: Página de login con redirect
+    else Participación válida
+        RS->>DB: BEGIN TRANSACTION
+        RS->>RS: Genera session_id si es anónimo
+        RS->>DB: INSERT INTO survey_responses (id, survey_id, user_id, session_id, status, metadata, ...)
+        RS->>DB: COMMIT TRANSACTION
+        
+        %% Actualizar analytics en tiempo real
+        RS->>AS: Notifica nueva respuesta iniciada
+        AS->>DB: UPDATE survey_analytics SET total_responses = total_responses + 1
+        AS->>WS: Envía actualización tiempo real
+        WS-->>SS: Notifica a dashboard del creador
+        
+        RS-->>G: Respuesta iniciada (201)
+        G-->>F: ID de respuesta y progreso inicial
+        F->>F: Almacena responseId en localStorage
+        F-->>P: Muestra primera pregunta
+    end
+
+    %% Contestando preguntas
+    loop Para cada pregunta
+        P->>F: Responde pregunta actual
+        F->>F: Validación local (formato, requerida)
+        
+        alt Validación local falla
+            F-->>P: Muestra errores inline
+        else Validación local exitosa
+            F->>G: PUT /api/v1/responses/:id/questions/:questionId
+            Note over F,G: Body: { answer, answerText, answerNumeric, answerData, etc }
+            G->>RS: Guarda respuesta individual
+            RS->>VS: Valida respuesta según tipo pregunta
+            
+            VS->>VS: Aplica reglas de validación
+            alt Validación servidor falla
+                VS-->>RS: Errores de validación
+                RS-->>G: Error 422 - Respuesta inválida
+                G-->>F: Errores específicos
+                F-->>P: Muestra errores de servidor
+            else Validación exitosa
+                RS->>DB: BEGIN TRANSACTION
+                RS->>DB: INSERT OR REPLACE INTO question_responses (survey_response_id, question_id, answer_text, ...)
+                RS->>DB: UPDATE survey_responses SET updated_at = CURRENT_TIMESTAMP
+                RS->>DB: COMMIT TRANSACTION
+                
+                RS-->>G: Respuesta guardada
+                G-->>F: Confirmación
+                F->>F: Actualiza progreso local
+                F-->>P: Permite continuar a siguiente pregunta
+            end
+        end
+    end
+
+    %% Navegación entre secciones
+    Note over P,C: 🔄 NAVEGACIÓN Y PROGRESO
+    P->>F: Click "Siguiente Sección"
+    F->>F: Valida sección actual completa
+    
+    alt Preguntas obligatorias sin responder
+        F-->>P: Muestra preguntas faltantes
+    else Sección completa
+        F->>G: GET /api/v1/responses/:id/progress
+        G->>RS: Calcula progreso actual
+        RS->>DB: SELECT COUNT(*) FROM question_responses WHERE survey_response_id = ?
+        RS->>DB: SELECT COUNT(*) FROM questions WHERE section_id IN (SELECT id FROM survey_sections WHERE survey_id = ?)
+        DB-->>RS: Conteos para cálculo
+        RS->>RS: Calcula porcentaje progreso
+        RS-->>G: Datos de progreso
+        G-->>F: Progreso actualizado
+        F-->>P: Muestra siguiente sección con barra progreso
+    end
+
+    %% Finalización de encuesta
+    P->>F: Click "Finalizar Encuesta"
+    F->>F: Validación final completa
+    F->>G: POST /api/v1/responses/:id/complete
+    G->>RS: Procesa finalización
+    
+    RS->>VS: Validación final completa
+    VS->>DB: Verifica todas las preguntas obligatorias respondidas
+    DB-->>VS: Estado de completitud
+    
+    alt Encuesta incompleta
+        VS-->>RS: Lista preguntas faltantes
+        RS-->>G: Error 422 - Encuesta incompleta
+        G-->>F: Preguntas faltantes
+        F-->>P: Redirige a preguntas pendientes
+    else Encuesta completa
+        %% Procesamiento final
+        RS->>DB: BEGIN TRANSACTION
+        RS->>DB: UPDATE survey_responses SET status = 'completed', completed_at = CURRENT_TIMESTAMP
+        RS->>RS: Calcula tiempo total y puntuación
+        RS->>DB: UPDATE survey_responses SET total_time = ?, total_score = ?
+        RS->>DB: COMMIT TRANSACTION
+        
+        %% Actualización de analytics
+        RS->>AS: Notifica encuesta completada
+        AS->>DB: UPDATE survey_analytics SET completed_responses = completed_responses + 1
+        AS->>AS: Recalcula métricas (completion_rate, average_time)
+        AS->>DB: UPDATE survey_analytics SET completion_rate = ?, average_time = ?
+        AS->>WS: Envía métricas actualizadas
+        WS-->>SS: Actualización tiempo real para creador
+        
+        %% Respuesta final
+        RS-->>G: Encuesta completada exitosamente
+        G-->>F: Confirmación con ID final
+        F->>F: Limpia localStorage
+        F-->>P: Página de agradecimiento con resultados (si habilitado)
+    end
